@@ -29,7 +29,7 @@ data=data.iloc[:,_keep]; tickers=[tickers[i] for i in _keep]
 _named=[t for t in tickers if t and t!='nan']
 assert len(_named)==len(set(_named)), 'duplicate tickers in the FY+1 block'
 data=data[data.index.notna()].sort_index()
-ASOF='2026-11-27'  # latest settled US close (Fri 27 Nov, half-day session): all 96 names with data moved at full precision. The workbook was saved Mon 30 Nov 07:24 UTC, before any market opened; Thu 26 Nov (US Thanksgiving) is an interior row (US forward-filled, Europe live).
+ASOF='2026-11-30'  # latest settled US close (Mon 30 Nov): 95 of 96 names with data moved at full precision (DWS GY unchanged). The workbook was saved Tue 1 Dec 07:14 UTC, before any market opened; the Tuesday row is excluded by this cap.
 data=data[data.index<=ASOF]
 data=data[data.index.dayofweek<5]  # exclude weekend rows (Sat/Sun); series are trading-day only
 
