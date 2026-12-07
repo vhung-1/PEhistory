@@ -26,6 +26,8 @@ Env:    BREVO_API_KEY (required to send), PE_SRC, PE_RECIPIENT, PE_SENDER,
         PE_SENDER_NAME, PAIR_CHART_BASE, PAIR_SUBJECT_TAG
 """
 import json, os, sys, math, datetime, ssl, urllib.request, urllib.error
+import base64, re
+from pathlib import Path
 
 # Outbound HTTPS here goes through a proxy with its own CA bundle; build an SSL context from
 # it so an unattended (scheduled) run verifies cleanly. Falls back to the default elsewhere.
@@ -42,7 +44,8 @@ SRC        = os.environ.get('PE_SRC', 'data.json')
 RECIPIENT  = os.environ.get('PE_RECIPIENT', 'vhung@attelascap.com')
 SENDER     = os.environ.get('PE_SENDER', 'vhung@attelascap.com')
 SENDER_NM  = os.environ.get('PE_SENDER_NAME', 'P/E monitor agent')
-DASH_URL   = 'https://vhung-1.github.io/PEhistory/Relative_PE_Dashboard.html'
+DASH_URL   = os.environ.get('PE_DASHBOARD_URL', 'https://vhung-1.github.io/PEhistory/Relative_PE_Dashboard.html')
+CHART_DIR  = os.environ.get('PAIR_CHART_DIR', '')
 CHART_BASE = os.environ.get('PAIR_CHART_BASE', 'https://vhung-1.github.io/PEhistory/charts')
 MONTHS     = 12          # window, in months — the dashboard's "1Y"
 IMGW       = 560         # displayed chart width, px (fits a 600px body)
@@ -131,6 +134,8 @@ def kv(label, value, color=INK, bold=True):
             ).format(l=label, c=color, v=value, w='v' if bold else 'n')
 
 def img(name, alt, ver):
+    if CHART_DIR:
+        return '<p style="font-size:12px">Chart attached: %s.png</p>' % name
     return ('<a href="{u}" style="text-decoration:none"><img src="{b}/{n}.png?v={ver}" '
             'width="{w}" alt="{alt}" style="display:block;width:{w}px;max-width:100%;'
             'height:auto;border:1px solid {L}"></a>').format(
@@ -287,7 +292,7 @@ def build(d):
     h.append('<div style="font-size:11px;color:{m};margin:0 0 14px;line-height:1.5">'
              'The dashboard’s own Pairs chart for each name, on its 1Y window: '
              '<b style="color:{S}">teal</b> is the premium/discount through time, '
-             '<b style="color:{A}">orange</b> the window average. Tap a chart to open the '
+             '<b style="color:{A}">orange</b> the window average. Use the source link to open the '
              'dashboard.</div>'.format(m=MUTED, S=SERIES, A=AVG))
     h.extend(blocks)
     h.append('<h3 style="margin:26px 0 2px;font-size:13px;letter-spacing:.03em;'
@@ -312,13 +317,17 @@ def build(d):
     h.append('</div>')
     return ''.join(h)
 
-def send_brevo(html, subject):
+def send_brevo(html, subject, attachments=None):
     key = os.environ.get('BREVO_API_KEY')
     if not key:
         print('!! BREVO_API_KEY not set'); return False
-    body = json.dumps({'sender': {'name': SENDER_NM, 'email': SENDER},
-                       'to': [{'email': RECIPIENT}], 'subject': subject,
-                       'htmlContent': html}).encode()
+    payload = {'sender': {'name': SENDER_NM, 'email': SENDER},
+               'to': [{'email': RECIPIENT}], 'subject': subject, 'htmlContent': html}
+    if attachments:
+        if sum(len(a['content']) for a in attachments) > 12_000_000:
+            raise ValueError('Chart attachments exceed the safe 12 MB payload cap')
+        payload['attachment'] = attachments
+    body = json.dumps(payload).encode()
     req = urllib.request.Request('https://api.brevo.com/v3/smtp/email', data=body,
         headers={'api-key': key, 'content-type': 'application/json',
                  'accept': 'application/json'})
@@ -342,4 +351,17 @@ if __name__ == '__main__':
         # 'Relative P/E Agent' leads the subject so an Outlook rule can categorise on it.
         subj = 'Relative P/E Agent — 1yr horizon — %s%s' % (
             d['asof'], os.environ.get('PAIR_SUBJECT_TAG', ''))
-        sys.exit(0 if send_brevo(html, subj) else 1)
+        attachments = []
+        if CHART_DIR:
+            if not os.environ.get('PE_DASHBOARD_URL'):
+                raise SystemExit('Set PE_DASHBOARD_URL to the approved private dashboard')
+            names = list(dict.fromkeys(re.findall(r'Chart attached: ([a-z0-9_-]+[.]png)', html)))
+            if len(names) != 22:
+                raise SystemExit('Expected all 22 chart references; no email sent')
+            for name in names:
+                path = Path(CHART_DIR) / name
+                contents = path.read_bytes()
+                if not contents.startswith(b'\x89PNG\r\n\x1a\n'):
+                    raise ValueError('Invalid PNG: ' + name)
+                attachments.append({'name':name, 'content':base64.b64encode(contents).decode('ascii')})
+        sys.exit(0 if send_brevo(html, subj, attachments) else 1)
