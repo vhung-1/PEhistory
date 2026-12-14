@@ -29,7 +29,7 @@ data=data.iloc[:,_keep]; tickers=[tickers[i] for i in _keep]
 _named=[t for t in tickers if t and t!='nan']
 assert len(_named)==len(set(_named)), 'duplicate tickers in the FY+1 block'
 data=data[data.index.notna()].sort_index()
-ASOF='2026-12-11'   # Fri 11 Dec: all 96 names with data moved; workbook saved Sun 13 Dec 17:10 UTC
+ASOF='2026-12-14'   # Fri 11 Dec: all 96 names with data moved; workbook saved Sun 13 Dec 17:10 UTC
 data=data[data.index<=ASOF]
 data=data[data.index.dayofweek<5]  # exclude weekend rows (Sat/Sun); series are trading-day only
 
